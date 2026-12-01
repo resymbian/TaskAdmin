@@ -1,4 +1,12 @@
-# TaskAdmin 1.0.9
+# TaskAdmin 1.0.10
+
+* The launcher icon is now a simple blue tile with a white window glyph, and it
+  is declared as a single icon. The previous package claimed two icons for an
+  MBM that only holds one bitmap and its mask, so the application grid looked
+  for a picture that was not there. Nothing is drawn inside the app.
+
+
+## 1.0.9
 
 * The interface is now in English: **Refresh**, **Close task**, **Kill task**,
   **Mark all read** and **Exit**.

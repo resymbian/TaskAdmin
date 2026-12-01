@@ -25,7 +25,10 @@ RESOURCE LOCALISABLE_APP_INFO r_localisable_app_info
         CAPTION_AND_ICON_INFO
             {
             caption = "Task Admin";
-            number_of_icons = 2;
+            // The MBM holds one bitmap plus its mask. Declaring two made the
+            // grid look for an icon that does not exist and left the app
+            // without the launcher picture; nothing is drawn inside the app.
+            number_of_icons = 1;
             icon_file = "\\resource\\apps\\TaskAdmin.mbm";
             };
     }
