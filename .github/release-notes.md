@@ -1,4 +1,17 @@
-# TaskAdmin 1.0.8
+# TaskAdmin 1.0.9
+
+* The interface is now in English: **Refresh**, **Close task**, **Kill task**,
+  **Mark all read** and **Exit**.
+* The right soft key really closes the app. It sends `EAknSoftkeyExit`, which
+  the old handler ignored; both that and the menu entry now call `Exit()`.
+* A task with an empty window caption is no longer `Task 17`. Rows show the
+  owning process in brackets, and captionless ones are labelled `Java: ...`
+  for the MIDlet runtime, `System: ...` for protected servers, or by their
+  executable name, so a Java app and a native process can be told apart.
+* New launcher icon (`TaskAdmin.mbm`, 44x44 with mask), installed to
+  `\resource\apps` and registered through `CAPTION_AND_ICON_INFO`.
+
+## 1.0.8
 
 Makes the task manager usable on a real E51:
 

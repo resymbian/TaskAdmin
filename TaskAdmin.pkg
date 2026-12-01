@@ -1,5 +1,5 @@
 &EN
-#{"TaskAdmin"},(0xA0000D16),1,0,8
+#{"TaskAdmin"},(0xA0000D16),1,0,9
 
 ; S60 3.1 (E51) and S60 3.2.
 [0x102032BE],0,0,0,{"S60ProductID"}
@@ -12,4 +12,5 @@
 ; is requested by the EXE and lets it close tasks owned by other processes.
 "TaskAdmin.exe"-"!:\sys\bin\TaskAdmin.exe"
 "TaskAdmin.rsc"-"!:\resource\apps\TaskAdmin.rsc"
+"TaskAdmin.mbm"-"!:\resource\apps\TaskAdmin.mbm"
 "TaskAdmin_reg.rsc"-"!:\private\10003a3f\import\apps\TaskAdmin_reg.rsc"

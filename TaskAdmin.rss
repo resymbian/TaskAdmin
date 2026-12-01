@@ -1,4 +1,4 @@
-// Application caption and the Options menu for the running-task list.
+// Application caption, icon and the Options menu for the running-task list.
 
 NAME TADM
 
@@ -25,8 +25,8 @@ RESOURCE LOCALISABLE_APP_INFO r_localisable_app_info
         CAPTION_AND_ICON_INFO
             {
             caption = "Task Admin";
-            number_of_icons = 0;
-            icon_file = "";
+            number_of_icons = 2;
+            icon_file = "\\resource\\apps\\TaskAdmin.mbm";
             };
     }
 
@@ -34,12 +34,12 @@ RESOURCE MENU_PANE r_taskadmin_menu
     {
     items =
         {
-        MENU_ITEM { command = ETaskAdminCmdRefresh; txt = "Actualizar"; },
-        MENU_ITEM { command = ETaskAdminCmdCloseTask; txt = "Cerrar tarea"; },
-        MENU_ITEM { command = ETaskAdminCmdKillTask; txt = "Matar tarea"; },
+        MENU_ITEM { command = ETaskAdminCmdRefresh; txt = "Refresh"; },
+        MENU_ITEM { command = ETaskAdminCmdCloseTask; txt = "Close task"; },
+        MENU_ITEM { command = ETaskAdminCmdKillTask; txt = "Kill task"; },
         MENU_ITEM { command = ETaskAdminCmdMarkRead;
-                    txt = "Marcar todo leido"; },
-        MENU_ITEM { command = EAknCmdExit; txt = "Salir"; }
+                    txt = "Mark all read"; },
+        MENU_ITEM { command = EAknCmdExit; txt = "Exit"; }
         };
     }
 

@@ -38,9 +38,11 @@ grep -Eq 'Uids:[[:space:]]+1000007a 100039ce a0000d16' /tmp/TaskAdmin.e32
 # registration resource is what puts Task Admin in the application menu.
 RES="$EPOCROOT/epoc32/data/z/resource/apps/TaskAdmin.rsc"
 REG="$EPOCROOT/epoc32/data/z/private/10003a3f/import/apps/TaskAdmin_reg.rsc"
+MBM="$EPOCROOT/epoc32/data/z/resource/apps/TaskAdmin.mbm"
 [ -s "$RES" ]
 [ -s "$REG" ]
-cp "$EXE" "$RES" "$REG" .
+[ -s "$MBM" ]
+cp "$EXE" "$RES" "$REG" "$MBM" .
 
 makesis ./TaskAdmin.pkg ./TaskAdmin_unsigned.sis
 

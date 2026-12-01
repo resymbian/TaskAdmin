@@ -18,6 +18,12 @@ TARGETPATH /resource/apps
 END
 
 SOURCEPATH .
+START BITMAP TaskAdmin.mbm
+TARGETPATH /resource/apps
+SOURCE c8,1 icon/TaskAdmin44.BMP icon/TaskAdmin44M.BMP
+END
+
+SOURCEPATH .
 START RESOURCE TaskAdmin_reg.rss
 TARGETPATH /private/10003a3f/import/apps
 END

@@ -46,6 +46,7 @@ const TInt KMaxProcessLength = 64;
 
 static void LogLine(const TDesC& aText);
 static TBool IsProtectedProcess(const TDesC& aName);
+static TBool IsJavaProcess(const TDesC& aName);
 
 /** One line of the task list, with enough identity to act on it later. */
 struct TTaskInfo
@@ -367,12 +368,12 @@ void CTaskAdminAppUi::HandleCommandL(TInt aCommand)
             }
             else
             {
-                ShowNoteL(_L("Selecciona una tarea"));
+                ShowNoteL(_L("Select a task"));
             }
         }
         else
         {
-            ShowNoteL(_L("No hay tareas"));
+            ShowNoteL(_L("No running tasks"));
         }
         break;
 
@@ -380,6 +381,10 @@ void CTaskAdminAppUi::HandleCommandL(TInt aCommand)
         MarkAllReadL();
         break;
 
+    // The right soft key sends EAknSoftkeyExit, not EAknCmdExit. Handling
+    // only the latter is why Exit looked dead: the key was consumed and
+    // nothing happened.
+    case EAknSoftkeyExit:
     case EAknCmdExit:
     case EEikCmdExit:
         Exit();
@@ -442,19 +447,8 @@ void CTaskAdminAppUi::RefreshTasksL()
         {
             safeCaption.Copy(caption.Left(KMaxCaptionLength));
         }
-        else
-        {
-            TUid appUid = wgName->AppUid();
-            if (appUid.iUid != 0)
-            {
-                safeCaption.Format(_L("App [0x%08X]"), (TUint)appUid.iUid);
-            }
-            else
-            {
-                safeCaption.Format(_L("Task %d"), wg);
-            }
-        }
 
+        TUid appUid = wgName->AppUid();
         delete wgName;
 
         for (TInt c = 0; c < safeCaption.Length(); c++)
@@ -483,11 +477,59 @@ void CTaskAdminAppUi::RefreshTasksL()
             thread.Close();
         }
 
+        // A window group with no caption used to be shown as "Task 17", which
+        // says nothing about what it is. The process name is the useful bit:
+        // it immediately separates the Java runtime from a native server.
+        TBuf<KMaxCaptionLength> displayName;
+
+        if (safeCaption.Length() > 0)
+        {
+            displayName.Copy(safeCaption);
+            if (processName.Length() > 0)
+            {
+                displayName.Append(_L(" ["));
+                TInt dot = processName.LocateReverse('.');
+                TPtrC stem;
+                if (dot > 0) stem.Set(processName.Left(dot));
+                else stem.Set(processName);
+                displayName.Append(stem.Left(16));
+                displayName.Append(']');
+            }
+        }
+        else if (processName.Length() > 0)
+        {
+            TInt dot = processName.LocateReverse('.');
+            TPtrC stem;
+            if (dot > 0) stem.Set(processName.Left(dot));
+            else stem.Set(processName);
+
+            if (IsJavaProcess(processName))
+            {
+                displayName.Format(_L("Java: %S"), &stem);
+            }
+            else if (IsProtectedProcess(processName))
+            {
+                displayName.Format(_L("System: %S"), &stem);
+            }
+            else
+            {
+                displayName.Copy(stem.Left(KMaxCaptionLength));
+            }
+        }
+        else if (appUid.iUid != 0)
+        {
+            displayName.Format(_L("App [0x%08X]"), (TUint)appUid.iUid);
+        }
+        else
+        {
+            displayName.Format(_L("Task %d"), wg);
+        }
+
         TTaskInfo info;
         info.iWgId = wg;
         info.iThreadId = threadId;
         info.iPid = pid;
-        info.iCaption.Copy(safeCaption);
+        info.iCaption.Copy(displayName);
         info.iProcess.Copy(processName);
 
         TInt appendErr = iTasks.Append(info);
@@ -498,7 +540,7 @@ void CTaskAdminAppUi::RefreshTasksL()
         }
 
         TBuf<KMaxCaptionLength + 8> itemText;
-        itemText.Format(_L("\t%S\t\t"), &safeCaption);
+        itemText.Format(_L("\t%S\t\t"), &displayName);
         TRAPD(capErr, iCaptions->AppendL(itemText));
         if (capErr != KErrNone)
         {
@@ -575,7 +617,7 @@ void CTaskAdminAppUi::KillTaskL(const TTaskInfo& aTask)
 {
     if (!RProcess().HasCapability(ECapabilityPowerMgmt))
     {
-        ShowNoteL(_L("PowerMgmt no disponible: usa Cerrar tarea"));
+        ShowNoteL(_L("PowerMgmt not granted: use Close task"));
         LogLine(_L("kill denied"));
         return;
     }
@@ -590,6 +632,17 @@ void CTaskAdminAppUi::KillTaskL(const TTaskInfo& aTask)
     task.KillTask();
     ShowNoteL(_L("Task killed"));
     LogLine(_L("killed task"));
+}
+
+/** The S60 Java runtime owns one process for every MIDlet on the phone. */
+static TBool IsJavaProcess(const TDesC& aName)
+{
+    if (aName.Length() == 0) return EFalse;
+    if (aName.FindF(_L("j9")) >= 0) return ETrue;
+    if (aName.FindF(_L("java")) >= 0) return ETrue;
+    if (aName.FindF(_L("midp")) >= 0) return ETrue;
+    if (aName.FindF(_L("jvm")) >= 0) return ETrue;
+    return EFalse;
 }
 
 /** Never let the menu take down a process the phone needs to boot. */
@@ -615,13 +668,13 @@ static TBool IsProtectedProcess(const TDesC& aName)
 /**
  * Kill every process with this task's executable name. All Java MIDlets share
  * one runtime process, so this deliberately closes them all; the README says
- * so, and "Cerrar tarea" is offered first for that reason.
+ * so, and "Close task" is offered first for that reason.
  */
 void CTaskAdminAppUi::KillProcessesL(const TTaskInfo& aTask)
 {
     if (!RProcess().HasCapability(ECapabilityPowerMgmt))
     {
-        ShowNoteL(_L("PowerMgmt no disponible: usa Cerrar tarea"));
+        ShowNoteL(_L("PowerMgmt not granted: use Close task"));
         LogLine(_L("kill denied"));
         return;
     }
@@ -658,7 +711,7 @@ void CTaskAdminAppUi::MarkAllReadL()
     TRAPD(openErr, session = CMsvSession::OpenSyncL(*this));
     if (openErr != KErrNone || session == NULL)
     {
-        TBuf<64> msg(_L("No se pudo abrir Mensajes: "));
+        TBuf<64> msg(_L("Could not open Messaging: "));
         msg.AppendNum(openErr);
         ShowNoteL(msg);
         LogLine(_L("markread session failed"));
@@ -686,16 +739,16 @@ void CTaskAdminAppUi::MarkAllReadL()
 
     if (markErr != KErrNone)
     {
-        TBuf<64> msg(_L("Error al marcar: "));
+        TBuf<64> msg(_L("Mark read failed: "));
         msg.AppendNum(markErr);
         ShowNoteL(msg);
         LogLine(_L("markread failed"));
         return;
     }
 
-    TBuf<64> note(_L("Marcados "));
+    TBuf<64> note(_L("Marked "));
     note.AppendNum(changed);
-    note.Append(_L(" mensaje(s)"));
+    note.Append(_L(" message(s)"));
     ShowNoteL(note);
 
     TBuf<96> log(_L("marked read="));

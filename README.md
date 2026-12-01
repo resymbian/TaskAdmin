@@ -22,20 +22,29 @@ local message store as read.
 
 ## Menu
 
+The interface is in English.
+
 | Command | Effect |
 | --- | --- |
-| Actualizar | Rereads the window groups without closing the app. |
-| Cerrar tarea | `TApaTask::EndTask()` - polite close, try this first. |
-| Matar tarea | `TApaTask::KillTask()` - asks the window server to terminate the process that owns the task. |
-| Marcar todo leido | Walks the message store and clears the unread flag of every message. The app closes itself afterwards. |
-| Salir | Closes TaskAdmin. |
+| Refresh | Rereads the window groups without closing the app. |
+| Close task | `TApaTask::EndTask()` - polite close, try this first. |
+| Kill task | `TApaTask::KillTask()` - asks the window server to terminate the process that owns the task. |
+| Mark all read | Walks the message store and clears the unread flag of every message. The app closes itself afterwards. |
+| Exit | Closes TaskAdmin (also the right soft key). |
 
-`Matar tarea` ends the whole process, so it also closes every other window
+Each row names the task and, in brackets, the process that owns it. A window
+group without a caption is labelled by its process instead of `Task 17`: the
+S60 Java runtime appears as `Java: j9mm` (or whichever JVM process the ROM
+uses), protected system servers as `System: ...`, and any other captionless
+process by its executable name. That makes it obvious which row is a Java MIDlet
+host and which is a native service.
+
+`Kill task` ends the whole process, so it also closes every other window
 group that process owns. In particular, **all Java MIDlets share one runtime
 process**: killing Discofi, ResyGram or NotiHelper this way closes all of them.
-Use `Cerrar tarea` when you only want to leave one MIDlet.
+Use `Close task` when you only want to leave one MIDlet.
 
-There used to be a separate `Matar procesos` entry that killed every process
+There used to be a separate "kill processes" entry that killed every process
 with the executable name. It was removed: `TApaTask::KillTask` already ends the
 owning process, and the extra code path made Avkon's FEP dereference NULL
 (`KERN-EXEC 3`) while the focus returned. The window-server path is the stable
@@ -48,7 +57,7 @@ close those only if you know how to reboot.
 
 ## Mark all read
 
-`Marcar todo leido` opens a `CMsvSession`, walks the global Inbox first (the one
+`Mark all read` opens a `CMsvSession`, walks the global Inbox first (the one
 the standby screen counts) and then the whole message-store tree. It only
 touches entries of type `KUidMsvMessageEntry` with the unread flag set, so
 folders and service entries are left alone. Errors on individual messages are
