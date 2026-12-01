@@ -37,8 +37,8 @@ RESOURCE MENU_PANE r_taskadmin_menu
         MENU_ITEM { command = ETaskAdminCmdRefresh; txt = "Actualizar"; },
         MENU_ITEM { command = ETaskAdminCmdCloseTask; txt = "Cerrar tarea"; },
         MENU_ITEM { command = ETaskAdminCmdKillTask; txt = "Matar tarea"; },
-        MENU_ITEM { command = ETaskAdminCmdKillProcesses;
-                    txt = "Matar procesos"; },
+        MENU_ITEM { command = ETaskAdminCmdMarkRead;
+                    txt = "Marcar todo leido"; },
         MENU_ITEM { command = EAknCmdExit; txt = "Salir"; }
         };
     }

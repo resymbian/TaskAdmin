@@ -8,5 +8,6 @@ enum TTaskAdminCommands
     ETaskAdminCmdRefresh = 0x4000,
     ETaskAdminCmdCloseTask,
     ETaskAdminCmdKillTask,
-    ETaskAdminCmdKillProcesses
+    ETaskAdminCmdKillProcesses,
+    ETaskAdminCmdMarkRead
     };

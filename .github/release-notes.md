@@ -1,4 +1,21 @@
-# TaskAdmin 1.0.3
+# TaskAdmin 1.0.8
+
+Makes the task manager usable on a real E51:
+
+* App startup no longer panics (`E32USER-CBase 69/71`) and the list loads.
+* **Matar tarea** now really terminates the process through
+  `TApaTask::KillTask`; the app stays open and refreshes the list. The separate
+  **Matar procesos** entry was removed because its extra code path crashed
+  with `KERN-EXEC 3` while Avkon regained focus; `KillTask` already ends the
+  owning process (and all its window groups).
+* New **Marcar todo leido**: walks the global Inbox and the whole message
+  store, clears every unread message and closes the app cleanly. The standby
+  unread counter drops immediately.
+* `PowerMgmt` is requested again and verified in the log (`powermgmt=yes`).
+  Install through a patched installserver/Open4All or push `TaskAdmin.exe` to
+  `C:\sys\bin` with the capabilities granted.
+
+## 1.0.3
 
 Fixes app startup failure: adds missing `NAME TADM`, `RSS_SIGNATURE` and `EIK_APP_INFO` to the resource file so standard resource IDs are generated and Cone/Avkon initializes the application framework cleanly. Uses `BaseConstructL(CAknAppUi::EAknEnableSkin)` and lets `CAknApplication` locate standard `/resource/apps/TaskAdmin.rsc`.
 

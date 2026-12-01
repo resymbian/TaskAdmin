@@ -23,6 +23,7 @@
 #include <badesca.h>
 #include <aknlists.h>
 #include <aknglobalnote.h>
+#include <aknnotewrappers.h>
 #include <avkon.hrh>
 #include <aknapp.h>
 #include <akndoc.h>
@@ -32,6 +33,10 @@
 #include <w32std.h>
 #include <eikstart.h>
 #include <coecntrl.h>
+#include <msvapi.h>
+#include <msvstd.h>
+#include <msvids.h>
+#include <msvuids.h>
 
 #include "TaskAdmin.hrh"
 #include <TaskAdmin.rsg>
@@ -79,7 +84,7 @@ private:
     CDesCArrayFlat* iCaptions;
 };
 
-class CTaskAdminAppUi : public CAknAppUi
+class CTaskAdminAppUi : public CAknAppUi, public MMsvSessionObserver
 {
 public:
     CTaskAdminAppUi();
@@ -89,16 +94,26 @@ public:
     void HandleCommandL(TInt aCommand);
     void RefreshTasksL();
 
+    // From MMsvSessionObserver: only needed to open a message session.
+    void HandleSessionEventL(TMsvSessionEvent aEvent, TAny* aArg1,
+        TAny* aArg2, TAny* aArg3);
+
 private:
     void RunActionL(TInt aCommand, TInt aIndex);
     void CloseTaskL(const TTaskInfo& aTask);
     void KillTaskL(const TTaskInfo& aTask);
     void KillProcessesL(const TTaskInfo& aTask);
+    void MarkAllReadL();
+    TInt MarkMessagesReadL(CMsvSession& aSession, TMsvId aFolderId);
     void ShowNoteL(const TDesC& aText);
 
     RArray<TTaskInfo> iTasks;
     CDesCArrayFlat* iCaptions;
     CTaskAdminContainer* iContainer;
+    TBool iExiting;
+    // InfoMsg is asynchronous: it must not point at a stack TBuf that dies
+    // when the command returns.
+    TBuf<256> iNoteText;
 };
 
 /** Application/document boilerplate: a real GUI app gets a task-list entry. */
@@ -277,7 +292,7 @@ CEikAppUi* CTaskAdminDocument::CreateAppUiL()
 // ---------------------------------------------------------------------------
 
 CTaskAdminAppUi::CTaskAdminAppUi()
-    : iContainer(NULL)
+    : iContainer(NULL), iExiting(EFalse)
 {
 }
 
@@ -344,8 +359,11 @@ void CTaskAdminAppUi::HandleCommandL(TInt aCommand)
                     msg.AppendNum(actionErr);
                     ShowNoteL(msg);
                 }
-                RefreshTasksL();
-                iContainer->UpdateListL();
+                if (!iExiting)
+                {
+                    RefreshTasksL();
+                    iContainer->UpdateListL();
+                }
             }
             else
             {
@@ -356,6 +374,10 @@ void CTaskAdminAppUi::HandleCommandL(TInt aCommand)
         {
             ShowNoteL(_L("No hay tareas"));
         }
+        break;
+
+    case ETaskAdminCmdMarkRead:
+        MarkAllReadL();
         break;
 
     case EAknCmdExit:
@@ -380,7 +402,15 @@ void CTaskAdminAppUi::RefreshTasksL()
     if (count < 1) count = 1;
     CArrayFixFlat<TInt>* groups = new (ELeave) CArrayFixFlat<TInt>(count);
     CleanupStack::PushL(groups);
-    User::LeaveIfError(ws.WindowGroupList(groups));
+
+    // Pop the array before leaving: a TRAP ending with items on the cleanup
+    // stack panics E32USER-CBase 71 (that was the second start-up crash).
+    TInt listErr = ws.WindowGroupList(groups);
+    if (listErr != KErrNone)
+    {
+        CleanupStack::PopAndDestroy(groups);
+        User::Leave(listErr);
+    }
 
     TInt self = iEikonEnv->RootWin().Identifier();
 
@@ -389,13 +419,20 @@ void CTaskAdminAppUi::RefreshTasksL()
         TInt wg = groups->At(i);
         if (wg == 0 || wg == self) continue;
 
+        // NewL, not NewLC: a leave inside NewLC leaves its cleanup item for
+        // the surrounding TRAP, and any error path would then unbalance the
+        // stack. The object is owned and deleted explicitly here.
         CApaWindowGroupName* wgName = NULL;
-        TRAPD(wgErr, wgName = CApaWindowGroupName::NewLC(ws, wg));
-        if (wgErr != KErrNone || wgName == NULL) continue;
+        TRAPD(wgErr, wgName = CApaWindowGroupName::NewL(ws, wg));
+        if (wgErr != KErrNone || wgName == NULL)
+        {
+            delete wgName;
+            continue;
+        }
 
         if (wgName->Hidden())
         {
-            CleanupStack::PopAndDestroy(wgName);
+            delete wgName;
             continue;
         }
 
@@ -417,6 +454,8 @@ void CTaskAdminAppUi::RefreshTasksL()
                 safeCaption.Format(_L("Task %d"), wg);
             }
         }
+
+        delete wgName;
 
         for (TInt c = 0; c < safeCaption.Length(); c++)
         {
@@ -450,13 +489,22 @@ void CTaskAdminAppUi::RefreshTasksL()
         info.iPid = pid;
         info.iCaption.Copy(safeCaption);
         info.iProcess.Copy(processName);
-        User::LeaveIfError(iTasks.Append(info));
+
+        TInt appendErr = iTasks.Append(info);
+        if (appendErr != KErrNone)
+        {
+            CleanupStack::PopAndDestroy(groups);
+            User::Leave(appendErr);
+        }
 
         TBuf<KMaxCaptionLength + 8> itemText;
         itemText.Format(_L("\t%S\t\t"), &safeCaption);
-        iCaptions->AppendL(itemText);
-
-        CleanupStack::PopAndDestroy(wgName);
+        TRAPD(capErr, iCaptions->AppendL(itemText));
+        if (capErr != KErrNone)
+        {
+            CleanupStack::PopAndDestroy(groups);
+            User::Leave(capErr);
+        }
     }
 
     CleanupStack::PopAndDestroy(groups);
@@ -590,51 +638,131 @@ void CTaskAdminAppUi::KillProcessesL(const TTaskInfo& aTask)
         return;
     }
 
-    TFindProcess finder(aTask.iProcess);
-    TFullName name;
-    TInt killed = 0;
-    TInt skipped = 0;
-    TUint self = (TUint) RProcess().Id();
+        // Same path as KillTaskL on purpose: TApaTask::KillTask already terminates
+    // the process that owns the window group (and all its other groups), and
+    // this exact sequence is the one that does not trip Avkon's FEP on focus.
+    KillTaskL(aTask);
+}
 
-    for (;;)
+
+/**
+ * Mark every unread message in the local message store as read.
+ *
+ * Walks the store from the root so Inbox, sent items and any custom folder
+ * are covered; only message entries are touched, never folders or service
+ * entries. The message server updates the parent folder's counters itself.
+ */
+void CTaskAdminAppUi::MarkAllReadL()
+{
+    CMsvSession* session = NULL;
+    TRAPD(openErr, session = CMsvSession::OpenSyncL(*this));
+    if (openErr != KErrNone || session == NULL)
     {
-        if (finder.Next(name) != KErrNone) break;
-
-        RProcess process;
-        if (process.Open(finder) != KErrNone) continue;
-
-        if ((TUint) process.Id() == self || IsProtectedProcess(process.Name()))
-        {
-            skipped++;
-        }
-        else
-        {
-            process.Kill(0);
-            killed++;
-        }
-        process.Close();
+        TBuf<64> msg(_L("No se pudo abrir Mensajes: "));
+        msg.AppendNum(openErr);
+        ShowNoteL(msg);
+        LogLine(_L("markread session failed"));
+        return;
     }
 
-    TBuf<160> note(_L("Killed "));
-    note.AppendNum(killed);
-    note.Append(_L(" process(es)"));
-    if (skipped > 0)
+    CleanupStack::PushL(session);
+
+    TInt changed = 0;
+    TInt inboxChanged = 0;
+
+    // The global Inbox is the one the standby screen counts. Walk it first,
+    // then the rest of the store (sent items, custom folders).
+    TRAPD(inboxErr, inboxChanged = MarkMessagesReadL(*session, KMsvGlobalInBoxIndexEntryId));
+    TInt markErr = inboxErr;
+    if (markErr == KErrNone)
     {
-        note.Append(_L(", skipped "));
-        note.AppendNum(skipped);
+        TInt restChanged = 0;
+        TRAPD(restErr, restChanged = MarkMessagesReadL(*session, KMsvRootIndexEntryId));
+        if (restErr == KErrNone) changed = inboxChanged + restChanged;
+        else markErr = restErr;
     }
+
+    CleanupStack::PopAndDestroy(session);
+
+    if (markErr != KErrNone)
+    {
+        TBuf<64> msg(_L("Error al marcar: "));
+        msg.AppendNum(markErr);
+        ShowNoteL(msg);
+        LogLine(_L("markread failed"));
+        return;
+    }
+
+    TBuf<64> note(_L("Marcados "));
+    note.AppendNum(changed);
+    note.Append(_L(" mensaje(s)"));
     ShowNoteL(note);
 
-    TBuf<64> log(_L("killed processes="));
-    log.AppendNum(killed);
+    TBuf<96> log(_L("marked read="));
+    log.AppendNum(changed);
+    log.Append(_L(" inbox="));
+    log.AppendNum(inboxChanged);
     LogLine(log);
+
+    // The message session runs a nested scheduler inside the key handler. If
+    // the UI keeps running afterwards, Avkon's FEP dereferences NULL; closing
+    // the app is clean and the marking is already committed.
+    iExiting = ETrue;
+    Exit();
+}
+
+TInt CTaskAdminAppUi::MarkMessagesReadL(CMsvSession& aSession, TMsvId aFolderId)
+{
+    TInt changed = 0;
+
+    CMsvEntry* folder = aSession.GetEntryL(aFolderId);
+    CleanupStack::PushL(folder);
+
+    CMsvEntrySelection* children = folder->ChildrenL();
+    CleanupStack::PushL(children);
+
+    for (TInt i = 0; i < children->Count(); i++)
+    {
+        TMsvId id = children->At(i);
+
+        CMsvEntry* item = aSession.GetEntryL(id);
+        CleanupStack::PushL(item);
+
+        TMsvEntry entry = item->Entry();
+
+        if (entry.iType == KUidMsvFolderEntry)
+        {
+            changed += MarkMessagesReadL(aSession, id);
+        }
+        else if (entry.iType == KUidMsvMessageEntry && entry.Unread())
+        {
+            entry.SetUnread(EFalse);
+
+            // One locked or service-owned message must not abort the walk.
+            TRAPD(changeErr, item->ChangeL(entry));
+            if (changeErr == KErrNone) changed++;
+        }
+
+        CleanupStack::PopAndDestroy(item);
+    }
+
+    CleanupStack::PopAndDestroy(children);
+    CleanupStack::PopAndDestroy(folder);
+
+    return changed;
+}
+
+void CTaskAdminAppUi::HandleSessionEventL(TMsvSessionEvent /*aEvent*/,
+    TAny* /*aArg1*/, TAny* /*aArg2*/, TAny* /*aArg3*/)
+{
 }
 
 void CTaskAdminAppUi::ShowNoteL(const TDesC& aText)
 {
-    CAknGlobalNote* note = CAknGlobalNote::NewLC();
-    note->ShowNoteL(EAknGlobalInformationNote, aText);
-    CleanupStack::PopAndDestroy(note);
+    // A status-pane message, not a popup. Keep the text in a member because
+    // InfoMsg displays it asynchronously after this command has returned.
+    iNoteText.Copy(aText);
+    iEikonEnv->InfoMsg(iNoteText);
 }
 
 // ---------------------------------------------------------------------------
@@ -676,6 +804,8 @@ static void LogLine(const TDesC& aText)
 
 GLDEF_C TInt E32Main()
 {
-    LogLine(_L("main"));
+    // No LogLine() here: it uses HBufC8::NewLC/CleanupStack, and EikStart has
+    // not installed a trap handler yet at this point. That panicked the thread
+    // with E32USER-CBase 69 before the app could draw a single pixel.
     return EikStart::RunApplication(CTaskAdminApplication::NewApplication);
 }

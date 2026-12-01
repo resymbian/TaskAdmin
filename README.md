@@ -4,50 +4,80 @@ A small S60 3rd Edition task manager for the Nokia E51 (RM-244 / S60 3rd FP1),
 built with the same native toolchain as NotiHelper.
 
 It lists the phone's running tasks from the window server and lets the Options
-menu close or kill the highlighted one. `Matar procesos` also kills every
-process with the selected task's executable name, which is the only practical
-way to stop a background agent from a phone menu.
+menu close one, kill the process that owns it, or mark every message in the
+local message store as read.
 
 ## Install
 
-1. The SISX is self-signed and now requests only user capabilities, so no
-   special patches are needed to install or launch it.
-2. Install `TaskAdmin.sisx`. UID3 is `0xA0000D16`, so it is a separate app from
+1. `TaskAdmin.sisx` is self-signed and requests `PowerMgmt`, `ReadUserData`
+   and `WriteUserData`.
+2. On a normal phone the installer refuses `PowerMgmt` (`CapabilitiesCannotBe
+   Granted`). Install through a patched `installserver` / Open4All, or install
+   `TaskAdmin.exe` directly into `C:\sys\bin` and grant the capabilities with
+   your developer certificate. The virtual E51 used for development already
+   has the patched installserver in `C:\sys\bin`.
+3. Install `TaskAdmin.sisx`. UID3 is `0xA0000D16`, so it is a separate app from
    NotiHelper (`0xA0000D15`).
-3. Open **Task Admin** from the application menu.
+4. Open **Task Admin** from the application menu.
 
 ## Menu
 
 | Command | Effect |
 | --- | --- |
-| Actualizar | Rereads the window groups. |
+| Actualizar | Rereads the window groups without closing the app. |
 | Cerrar tarea | `TApaTask::EndTask()` - polite close, try this first. |
-| Matar tarea | `TApaTask::KillTask()` - hard close of the window group. |
-| Matar procesos | `RProcess::Kill(0)` for every process with that executable name. |
+| Matar tarea | `TApaTask::KillTask()` - asks the window server to terminate the process that owns the task. |
+| Marcar todo leido | Walks the message store and clears the unread flag of every message. The app closes itself afterwards. |
 | Salir | Closes TaskAdmin. |
 
-**Careful with Java apps.** All MIDlets run inside one Java runtime process, so
-`Matar procesos` on Discofi, ResyGram or NotiHelper closes all of them. If you
-only want to leave one app, use `Cerrar tarea`, then go back to Task Admin from
-the menu until the task disappears.
+`Matar tarea` ends the whole process, so it also closes every other window
+group that process owns. In particular, **all Java MIDlets share one runtime
+process**: killing Discofi, ResyGram or NotiHelper this way closes all of them.
+Use `Cerrar tarea` when you only want to leave one MIDlet.
+
+There used to be a separate `Matar procesos` entry that killed every process
+with the executable name. It was removed: `TApaTask::KillTask` already ends the
+owning process, and the extra code path made Avkon's FEP dereference NULL
+(`KERN-EXEC 3`) while the focus returned. The window-server path is the stable
+one on this ROM.
 
 A short protected-process list (`SysAp`, `EikSrv`, `WsSrvr`, `AppArf`, `EApps`,
 `StartContent`, kernel/file/socket servers, ...) prevents the menu from killing
 the phone itself. Anything else is fair game, including system applications;
 close those only if you know how to reboot.
 
-Every action is appended to `C:\Data\TaskAdmin.log`. It contains the command,
-window-group id, PID and caption, plus `closed`, `killed task`,
-`killed processes=N` or an error code.
+## Mark all read
 
-## Capabilities
+`Marcar todo leido` opens a `CMsvSession`, walks the global Inbox first (the one
+the standby screen counts) and then the whole message-store tree. It only
+touches entries of type `KUidMsvMessageEntry` with the unread flag set, so
+folders and service entries are left alone. Errors on individual messages are
+ignored so one locked message cannot abort the walk.
 
-The EXE requests only `LocalServices ReadUserData WriteUserData`. `Cerrar
-tarea` works with those. `Matar tarea` and `Matar procesos` need `PowerMgmt`,
-which a self-signed certificate cannot grant: including it made the loader
-refuse to start the EXE on an unpatched phone, so it was removed. The commands
-remain visible and show `PowerMgmt no disponible` when tapped. A developer
-certificate that grants `PowerMgmt` is needed to enable real killing.
+The operation runs a nested scheduler inside the key handler. Keeping the UI
+alive afterwards makes the Avkon FEP dereference NULL on this ROM, so the
+command commits the changes, writes the log line and exits the app cleanly.
+The standby unread counter drops immediately; reopen Task Admin to continue.
+
+## Log
+
+Every action is appended to `C:\Data\TaskAdmin.log`:
+
+```
+construct
+powermgmt=yes
+tasks=14
+refresh ok
+container ready
+action=16387 wg=27 pid=334 name=NotiHelper
+killed task
+tasks=12
+marked read=3 inbox=3
+```
+
+`action=...` uses the command id, then the window-group id, PID and caption.
+`killed task` means `TApaTask::KillTask` was issued; `marked read=N inbox=M`
+reports messages changed in total and in the global Inbox.
 
 ## Build
 
@@ -66,5 +96,7 @@ chmod 777 out
 docker run --rm -v "$PWD:/src:ro" -v "$PWD/out:/out" taskadmin-sdk
 ```
 
-The workflow in `.github/workflows/build.yml` publishes `TaskAdmin.sisx` and
-`SHA256SUMS` as a GitHub Release tagged `v1.0.0` on every push to `main`.
+The build also leaves `out/TaskAdmin.exe` next to the SISX, for the
+`C:\sys\bin` install path. The workflow in `.github/workflows/build.yml`
+publishes `TaskAdmin.sisx` and `SHA256SUMS` as a GitHub Release tagged
+`v<version>` on every push to `main`.

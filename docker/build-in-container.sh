@@ -98,5 +98,9 @@ signsis ./TaskAdmin_unsigned.sis ./TaskAdmin.sisx \
     discofi.cer discofi.key ""
 
 cp ./TaskAdmin.sisx "$OUT"/TaskAdmin.sisx
-ls -l "$OUT"/TaskAdmin.sisx
+# The bare EXE is useful on a dev phone: pushing it into C:\sys\bin lets the
+# loader grant the capabilities in its header even when a self-signed SISX
+# cannot (see README).
+cp "$EXE" "$OUT"/TaskAdmin.exe
+ls -l "$OUT"/TaskAdmin.sisx "$OUT"/TaskAdmin.exe
 echo "Built $OUT/TaskAdmin.sisx"
